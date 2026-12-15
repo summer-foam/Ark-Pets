@@ -38,11 +38,26 @@ jobs:
         with:
           gradle-version: '8.14.3'
 
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: bridge/package-lock.json
+
+      - name: Build and test MCP server
+        working-directory: bridge
+        shell: bash
+        run: |
+          npm ci
+          npm run build
+          npm test
+
       - name: Setup Inno Setup
         run: choco install innosetup --no-progress
 
       - name: Execute gradle tasks
-        run: gradle clean distAll
+        run: gradle clean core:test core:controlMcpSmoke distAll
         env:
           ORG_GRADLE_PROJECT_SENTRY_DSN: ${{ secrets.SENTRY_DSN }}
 

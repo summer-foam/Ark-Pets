@@ -7,6 +7,8 @@
 !/desktop/
 !/docs/
 !/gradle/
+!/bridge/
+!/integrations/
 !/.github/
 
 # Exclude generated files
@@ -14,6 +16,7 @@ bin/
 build/
 cache/
 dist/
+node_modules/
 dists/
 gradle-*-bin/
 out/
