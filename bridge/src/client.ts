@@ -1,3 +1,5 @@
+import { isControlHost } from './protocol.js';
+
 const responseLimit = 1024 * 1024;
 const messages: Readonly<Record<string, string>> = {
   invalid_request: '请求参数无效', invalid_json: '请求体必须为 JSON 对象', invalid_lease: '租约参数无效',
@@ -17,9 +19,9 @@ export class ControlError extends Error {
 export class ControlClient {
   private readonly base: string;
   constructor(base: string, private readonly token: string, private readonly timeoutMs = 2000) {
-    const match = /^http:\/\/127\.0\.0\.1:([1-9]\d{0,4})\/?$/.exec(base);
-    if (!match || Number(match[1]) > 65535 || match[0] !== base)
-      throw new Error('ARKPETS_CONTROL_URL 必须为 http://127.0.0.1:<port>');
+    const match = /^http:\/\/([0-9.]+):([1-9][0-9]{0,4})\/?$/.exec(base);
+    if (!match || match[0] !== base || !isControlHost(match[1] ?? '') || Number(match[2]) > 65535)
+      throw new Error('ARKPETS_CONTROL_URL 必须为 http://<IPv4>:<端口>，IPv4 不可为 0.0.0.0，端口须为 1–65535');
     if (!/^[!-~]{1,512}$/.test(token) || /\s/.test(token)) throw new Error('ARKPETS_CONTROL_TOKEN 格式无效');
     this.base = base.replace(/\/$/, '');
   }

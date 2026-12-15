@@ -22,7 +22,11 @@ npm test
 }
 ```
 
-客户端应直接启动 Node 入口。stdout 用于 MCP 消息，诊断信息写入 stderr。默认扫描 `%LOCALAPPDATA%\ArkPets\control`，其他平台回退到 `~/.arkpets/control`。如在桌宠一端设置了 `ARKPETS_CONTROL_DIR`，请给 MCP 服务设置同一个目录。静态单宠调试可设置 `ARKPETS_CONTROL_URL=http://127.0.0.1:<port>` 和对应的 `ARKPETS_CONTROL_TOKEN`。
+客户端应直接启动 Node 入口。stdout 用于 MCP 消息，诊断信息写入 stderr。默认扫描 `%LOCALAPPDATA%\ArkPets\control`，其他平台回退到 `~/.arkpets/control`。如在桌宠一端设置了 `ARKPETS_CONTROL_DIR`，请给 MCP 服务设置同一个目录。
+
+桥接端读取发现文件中的 IPv4 `host` 和实际 `port`，旧记录缺少 `host` 时使用 `127.0.0.1`。桌宠默认使用 `control_host: "127.0.0.1"` 和 `control_port: 0`，分别可由 `ARKPETS_CONTROL_HOST` 和 `ARKPETS_CONTROL_PORT` 覆盖。端口 `0` 由系统自动分配，固定端口被占用时也会自动分配。桌宠监听 `0.0.0.0` 时，本机发现文件发布 `127.0.0.1`。
+
+静态单宠连接可设置 `ARKPETS_CONTROL_URL=http://<IPv4>:<port>` 和对应的 `ARKPETS_CONTROL_TOKEN`。URL 必须使用可连接的四段 IPv4 地址和 `1`–`65535` 的端口。桌宠监听 `0.0.0.0` 时，局域网客户端可使用桌宠所在机器的网卡 IPv4。监听非回环地址时，请仅在可信网络使用，并妥善保管 token。HTTP 会明文传输 Bearer Token。
 
 | 工具 | 参数和行为 |
 | --- | --- |

@@ -153,7 +153,7 @@ public class ArkPets extends InputApplicationAdaptor {
             public boolean manual() { return tray.keepAnim != null; }
         }, ControlDiscovery.Identity.create(config.character_label, config.character_asset, APP_TITLE, Const.appVersion.toString()));
         if (ControlDiscovery.enabled(controlRequested || config.control_enabled))
-            controlServer = ControlDiscovery.start(controlCommands, externalControl);
+            controlServer = ControlDiscovery.start(controlCommands, externalControl, config.control_host, config.control_port);
 
         // Setup complete
         writeSystemInfo();

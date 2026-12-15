@@ -116,7 +116,7 @@ export class ControlDiscovery {
         if (errorCode(error) === 'ESRCH') return discard();
         if (errorCode(error) !== 'EPERM') return unavailable;
       }
-      const client = new ControlClient(`http://127.0.0.1:${entry.data.port}`, entry.data.token);
+      const client = new ControlClient(`http://${entry.data.host}:${entry.data.port}`, entry.data.token);
       const result = await this.probe(client);
       if (result.status !== 'online') return result;
       const live = result.endpoint.identity;

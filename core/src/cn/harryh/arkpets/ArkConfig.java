@@ -3,6 +3,7 @@
  */
 package cn.harryh.arkpets;
 
+import cn.harryh.arkpets.control.ControlAddress;
 import cn.harryh.arkpets.telemetry.PrivacyField;
 import cn.harryh.arkpets.transitions.EasingFunction;
 import cn.harryh.arkpets.utils.IOUtils.FileUtil;
@@ -80,6 +81,10 @@ public class ArkConfig implements Serializable {
     public boolean      enable_telemetry;
     /** @since ArkPets 3.13.1 */ @JSONField(defaultValue = "false")
     public boolean      control_enabled;
+    /** @since ArkPets 3.13.1 */ @JSONField(defaultValue = ControlAddress.LOOPBACK) @PrivacyField()
+    public String       control_host = ControlAddress.LOOPBACK;
+    /** @since ArkPets 3.13.1 */ @JSONField(defaultValue = "0")
+    public int          control_port = ControlAddress.AUTOMATIC_PORT;
     /** @since ArkPets 3.2 */ @JSONField(defaultValue = "0.2")
     public float        initial_position_x;
     /** @since ArkPets 3.2 */ @JSONField(defaultValue = "0.2")
@@ -212,10 +217,7 @@ public class ArkConfig implements Serializable {
         if (configFile.exists()) {
             // Read and parse the config file.
             try {
-                return Objects.requireNonNull(
-                        JSONObject.parseObject(FileUtil.readString(configFile, charsetDefault), ArkConfig.class),
-                        "JSON parsing returns null."
-                );
+                return parseConfig(FileUtil.readString(configFile, charsetDefault));
             } catch (IOException | NullPointerException e) {
                 Logger.error("Config", "Failed to get the custom config, details see below.", e);
             }
@@ -228,14 +230,29 @@ public class ArkConfig implements Serializable {
      */
     public static ArkConfig getDefaultConfig() {
         try (InputStream inputStream = configDefault.openStream()) {
-            return Objects.requireNonNull(
-                    JSONObject.parseObject(new String(inputStream.readAllBytes(), charsetDefault), ArkConfig.class),
-                    "JSON parsing returns null."
-            );
+            return parseConfig(new String(inputStream.readAllBytes(), charsetDefault));
         } catch (IOException e) {
             Logger.error("Config", "Failed to get the default config, details see below.", e);
         }
         return null;
+    }
+
+    private static ArkConfig parseConfig(String input) {
+        JSONObject json = Objects.requireNonNull(JSONObject.parseObject(input), "JSON parsing returns null.");
+        if (json.containsKey("control_host")) {
+            String host = json.get("control_host") instanceof String value ? value.strip() : null;
+            if (!ControlAddress.isValidHost(host)) {
+                Logger.warn("Config", "control_host 无效，使用默认 IPv4 地址 " + ControlAddress.LOOPBACK);
+                host = ControlAddress.LOOPBACK;
+            }
+            json.put("control_host", host);
+        }
+        if (json.containsKey("control_port") &&
+                (!(json.get("control_port") instanceof Integer port) || !ControlAddress.isValidPort(port))) {
+            Logger.warn("Config", "control_port 无效，使用默认端口 0");
+            json.put("control_port", ControlAddress.AUTOMATIC_PORT);
+        }
+        return json.toJavaObject(ArkConfig.class);
     }
 
     /** @see EasingFunction

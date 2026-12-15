@@ -9,6 +9,7 @@ import { fileURLToPath } from 'node:url';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 import { ControlClient } from '../dist/client.js';
+import { ControlDiscovery } from '../dist/discovery.js';
 import { fixture } from './fixture.mjs';
 
 const command = { requestId: 'single-command', action: 'Idle', mode: 'hold', leaseMs: 10000 };
@@ -154,13 +155,32 @@ test('different pets execute independently and stdin close releases both leases'
   }
 });
 
+test('discovery uses custom IPv4, defaults legacy records to loopback and rejects invalid hosts', async t => {
+  const { add, directory, call } = await setup(t);
+  const legacy = await add();
+  const custom = await add({ host: '127.0.0.2' });
+  assert.equal((await call('get_state', { petId: legacy.id })).instanceId, legacy.id);
+  assert.equal((await call('get_state', { petId: custom.id })).instanceId, custom.id);
+  const discovery = new ControlDiscovery({ ARKPETS_CONTROL_DIR: directory });
+  const file = join(directory, `${custom.id}.json`);
+  for (const host of ['0.0.0.0', 'localhost', '127.2', '127.0.0.02', '127.0.0.256', '127.0.0.2\n', null]) {
+    await writeFile(file, JSON.stringify({ ...custom.record, host }));
+    assert.deepEqual(await discovery.find(custom.id), { status: 'offline' }, String(host));
+  }
+});
+
 test('static endpoint and transport safeguards', async t => {
-  const pet = await fixture();
+  const pet = await fixture({ host: '127.0.0.2' });
   const { call } = await setup(t, pet);
   assert.equal((await call('get_state')).instanceId, pet.id);
   await assert.rejects(new ControlClient(pet.url, 'wrong').request('/info'), { code: 'unauthorized' });
-  for (const url of ['http://localhost:8000', 'http://127.1:8000', 'http://127.0.0.1', `${pet.url}/extra`]) {
+  for (const url of ['http://localhost:8000', 'http://127.1:8000', 'http://127.0.0.1', 'http://0.0.0.0:8000',
+    'http://127.0.0.256:8000', 'http://127.0.0.01:8000', 'http://127.0.0.1:0', 'http://127.0.0.1:65536',
+    'http://[::1]:8000', 'http://user@127.0.0.1:8000', `${pet.url}/extra`, `${pet.url}?x=1`, `${pet.url}\n`]) {
     assert.throws(() => new ControlClient(url, pet.token));
+  }
+  for (const url of ['http://192.168.1.25:1', 'http://255.255.255.255:65535', `${pet.url}/`]) {
+    assert.doesNotThrow(() => new ControlClient(url, pet.token));
   }
   let closed;
   const disconnected = new Promise(resolve => { closed = resolve; });

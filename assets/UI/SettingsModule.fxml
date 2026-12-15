@@ -132,8 +132,21 @@
                     <JFXButton fx:id="configTelemetryHelp"/>
                 </HBox>
                 <HBox>
-                    <JFXCheckBox fx:id="configControl" mnemonicParsing="false" text="启用外部控制（MCP，下次启动桌宠时生效）"/>
+                    <JFXCheckBox fx:id="configControl" mnemonicParsing="false" text="启用MCP外部控制"/>
+                    <JFXButton fx:id="configControlHelp" accessibleText="MCP 外部控制帮助"/>
                 </HBox>
+                <VBox fx:id="configControlAddress">
+                    <HBox spacing="20.0">
+                        <Label text="IP 地址"/>
+                        <JFXTextField fx:id="configControlHost" prefWidth="120.0" promptText="127.0.0.1" accessibleText="MCP 监听 IP 地址"/>
+                        <Label fx:id="configControlHostStatus"/>
+                    </HBox>
+                    <HBox spacing="20.0">
+                        <Label text="端口"/>
+                        <JFXTextField fx:id="configControlPort" prefWidth="120.0" promptText="0" accessibleText="MCP 监听端口"/>
+                        <Label fx:id="configControlPortStatus"/>
+                    </HBox>
+                </VBox>
                 <HBox spacing="20.0">
                     <Label text="日志级别"/>
                     <JFXComboBox fx:id="configLoggingLevel" prefWidth="120.0"/>

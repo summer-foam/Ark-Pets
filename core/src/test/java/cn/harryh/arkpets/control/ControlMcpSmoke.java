@@ -24,8 +24,8 @@ public final class ControlMcpSmoke {
             ExternalControl second = new ExternalControl(new ExternalControlTest.Pet(), ExternalControlTest.identity());
             String firstToken = token();
             String secondToken = token();
-            try (var one = new ControlHttpServer(0, firstToken, a, first);
-                 var two = new ControlHttpServer(0, secondToken, b, second)) {
+            try (var one = new ControlHttpServer("0.0.0.0", 0, firstToken, a, first);
+                 var two = new ControlHttpServer("127.0.0.2", 0, secondToken, b, second)) {
                 one.publish(directory, firstToken);
                 two.publish(directory, secondToken);
                 var renderers = Executors.newScheduledThreadPool(2);

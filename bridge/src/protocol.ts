@@ -11,12 +11,19 @@ const stageId = z.number().int().min(-2147483648).max(2147483647);
 const instanceId = z.string().regex(/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/);
 export const leaseMs = z.number().int().min(1000).max(30000);
 
+export function isControlHost(host: string): boolean {
+  const octets = host.split('.');
+  return host !== '0.0.0.0' && octets.length === 4 && octets.every(octet =>
+    /^(?:0|[1-9][0-9]{0,2})$/.test(octet) && Number(octet) <= 255);
+}
+
 export const identitySchema = z.object({
   protocolVersion: z.literal(2), instanceId, pid: z.number().int().positive(),
   processStartMs: milliseconds.nullable(), label: z.string(),
   model: z.string().min(1).regex(/^[^\\/:]+$/), title: z.string(), appVersion: z.string(),
 });
 export const discoverySchema = identitySchema.extend({
+  host: z.string().refine(isControlHost).default('127.0.0.1'),
   port: z.number().int().min(1).max(65535), token: z.string().regex(/^[!-~]{1,512}$/),
 });
 export const petSchema = identitySchema.pick({ label: true, model: true, title: true }).extend({ petId: instanceId });

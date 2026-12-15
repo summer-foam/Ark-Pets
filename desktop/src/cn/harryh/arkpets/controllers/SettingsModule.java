@@ -7,6 +7,7 @@ import cn.harryh.arkpets.ArkConfig;
 import cn.harryh.arkpets.ArkHomeFX;
 import cn.harryh.arkpets.Const;
 import cn.harryh.arkpets.concurrent.SocketData;
+import cn.harryh.arkpets.control.ControlAddress;
 import cn.harryh.arkpets.guitasks.AppInstallTask;
 import cn.harryh.arkpets.guitasks.GuiTask;
 import cn.harryh.arkpets.guitasks.requests.CheckAppUpdateTask;
@@ -114,6 +115,18 @@ public final class SettingsModule implements Controller<ArkHomeFX> {
     private CheckBox configTelemetry;
     @FXML
     private CheckBox configControl;
+    @FXML
+    private Button configControlHelp;
+    @FXML
+    private Pane configControlAddress;
+    @FXML
+    private TextField configControlHost;
+    @FXML
+    private Label configControlHostStatus;
+    @FXML
+    private TextField configControlPort;
+    @FXML
+    private Label configControlPortStatus;
     @FXML
     private Button configTelemetryHelp;
 
@@ -441,11 +454,7 @@ public final class SettingsModule implements Controller<ArkHomeFX> {
             app.config.save();
         });
 
-        configControl.setSelected(app.config.control_enabled);
-        configControl.setOnAction(e -> {
-            app.config.control_enabled = configControl.isSelected();
-            app.config.save();
-        });
+        initMcpControl();
 
         configTelemetry.setSelected(app.config.enable_telemetry);
         configTelemetry.setOnAction(e -> {
@@ -498,6 +507,51 @@ public final class SettingsModule implements Controller<ArkHomeFX> {
         });
         configNetworkProxyStatus.setText("未使用代理");
         configNetworkProxyStatus.setTextFill(GuiPrefabs.COLOR_LIGHT_GRAY);
+    }
+
+    private void initMcpControl() {
+        configControl.setSelected(app.config.control_enabled);
+        configControlAddress.disableProperty().bind(configControl.selectedProperty().not());
+        configControl.setOnAction(e -> {
+            app.config.control_enabled = configControl.isSelected();
+            app.config.save();
+        });
+        new HelpHandbookEntrance(app.body, configControlHelp) {
+            @Override
+            public Handbook getHandbook() {
+                return new ControlHelpHandbook(configControl) {
+                    @Override
+                    public String getContent() {
+                        return "设置在下次启动桌宠时生效。端口为 0 时由系统自动分配，固定端口被占用时也会自动分配。"
+                                + "默认使用 127.0.0.1，仅允许本机连接。监听非回环 IPv4（包括 0.0.0.0）时，局域网中的其他设备可能访问该服务。"
+                                + "请仅在可信网络使用，并妥善保管 Bearer Token。";
+                    }
+                };
+            }
+        };
+
+        configControlHost.textProperty().addListener((observable, oldValue, newValue) -> {
+            String host = newValue.strip();
+            boolean valid = ControlAddress.isValidHost(host);
+            configControlHostStatus.setText(valid ? "IPv4 格式有效" : "请输入有效的 IPv4 地址");
+            configControlHostStatus.setTextFill(valid ? GuiPrefabs.COLOR_SUCCESS : GuiPrefabs.COLOR_DANGER);
+            if (valid && !host.equals(app.config.control_host)) {
+                app.config.control_host = host;
+                app.config.save();
+            }
+        });
+        configControlPort.textProperty().addListener((observable, oldValue, newValue) -> {
+            int port = ControlAddress.parsePort(newValue);
+            boolean valid = ControlAddress.isValidPort(port);
+            configControlPortStatus.setText(valid ? (port == 0 ? "自动分配" : "固定端口") : "请输入 0–65535 的整数");
+            configControlPortStatus.setTextFill(valid ? GuiPrefabs.COLOR_SUCCESS : GuiPrefabs.COLOR_DANGER);
+            if (valid && port != app.config.control_port) {
+                app.config.control_port = port;
+                app.config.save();
+            }
+        });
+        configControlHost.setText(app.config.control_host);
+        configControlPort.setText(Integer.toString(app.config.control_port));
     }
 
     private void initAbout() {

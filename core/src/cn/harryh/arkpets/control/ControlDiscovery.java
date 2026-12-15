@@ -8,6 +8,7 @@ import com.alibaba.fastjson2.JSON;
 import com.alibaba.fastjson2.JSONWriter;
 
 import java.io.IOException;
+import java.net.BindException;
 import java.nio.file.*;
 import java.nio.file.attribute.*;
 import java.security.SecureRandom;
@@ -41,28 +42,48 @@ public final class ControlDiscovery implements AutoCloseable {
         }
     }
 
+    private static final String HOST = "ARKPETS_CONTROL_HOST";
     private static final String PORT = "ARKPETS_CONTROL_PORT";
     private static final String TOKEN = "ARKPETS_CONTROL_TOKEN";
     private final Path file;
     private final Thread shutdownHook;
 
     public static boolean enabled(boolean configured) {
-        return configured || System.getenv(PORT) != null || System.getenv(TOKEN) != null;
+        return configured || System.getenv(HOST) != null || System.getenv(PORT) != null || System.getenv(TOKEN) != null;
     }
 
-    public static ControlHttpServer start(RenderCommandQueue queue, ExternalControl control) {
-        int port = 0;
+    public static ControlHttpServer start(RenderCommandQueue queue, ExternalControl control, String host, int port) {
+        return start(queue, control, host, port, System.getenv());
+    }
+
+    static ControlHttpServer start(RenderCommandQueue queue, ExternalControl control, String host, int port,
+                                   Map<String, String> environment) {
+        if (environment.containsKey(HOST)) {
+            String override = environment.get(HOST).strip();
+            if (ControlAddress.isValidHost(override)) host = override;
+            else Logger.warn("Control", HOST + " 无效，使用配置中的 IPv4 地址");
+        }
+        if (environment.containsKey(PORT)) {
+            int override = ControlAddress.parsePort(environment.get(PORT));
+            if (override >= 0) port = override;
+            else Logger.warn("Control", PORT + " 无效，使用配置中的端口");
+        }
         ControlHttpServer server = null;
         try {
-            port = Integer.parseInt(System.getenv().getOrDefault(PORT, "0"));
-            String token = System.getenv(TOKEN);
+            String token = environment.get(TOKEN);
             if (token == null) {
                 byte[] bytes = new byte[32];
                 new SecureRandom().nextBytes(bytes);
                 token = HexFormat.of().formatHex(bytes);
             }
-            server = new ControlHttpServer(port, token, queue, control);
-            server.publish(directory(), token);
+            try {
+                server = new ControlHttpServer(host, port, token, queue, control);
+            } catch (BindException e) {
+                if (port == ControlAddress.AUTOMATIC_PORT) throw e;
+                server = new ControlHttpServer(host, ControlAddress.AUTOMATIC_PORT, token, queue, control);
+                Logger.warn("Control", "外部控制固定端口 " + port + " 绑定失败，已自动回退到端口 " + server.port());
+            }
+            server.publish(directory(environment), token);
             Logger.info("Control", "外部控制已启动，端口 " + server.port() + "，实例 " + control.identity().instanceId());
             return server;
         } catch (IOException | RuntimeException e) {
@@ -75,16 +96,16 @@ public final class ControlDiscovery implements AutoCloseable {
         }
     }
 
-    static Path directory() {
-        String override = System.getenv("ARKPETS_CONTROL_DIR");
+    private static Path directory(Map<String, String> environment) {
+        String override = environment.get("ARKPETS_CONTROL_DIR");
         if (override != null && !override.isBlank()) return Path.of(override);
-        String local = System.getenv("LOCALAPPDATA");
+        String local = environment.get("LOCALAPPDATA");
         if (System.getProperty("os.name").startsWith("Windows") && local != null && !local.isBlank())
             return Path.of(local, "ArkPets", "control");
         return Path.of(System.getProperty("user.home"), ".arkpets", "control");
     }
 
-    ControlDiscovery(Path directory, Identity identity, int port, String token) throws IOException {
+    ControlDiscovery(Path directory, Identity identity, String host, int port, String token) throws IOException {
         if (!Files.exists(directory, LinkOption.NOFOLLOW_LINKS)) {
             Files.createDirectories(directory.toAbsolutePath().getParent());
             boolean created;
@@ -104,6 +125,7 @@ public final class ControlDiscovery implements AutoCloseable {
         try {
             restrict(temporary, false);
             Map<String, Object> fields = identity.fields();
+            fields.put("host", host);
             fields.put("port", port);
             fields.put("token", token);
             Files.writeString(temporary, JSON.toJSONString(fields, JSONWriter.Feature.WriteMapNullValue));

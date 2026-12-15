@@ -3,12 +3,16 @@
  */
 package cn.harryh.arkpets.control;
 
+import cn.harryh.arkpets.ArkConfig;
+import cn.harryh.arkpets.telemetry.wal.WalConfigCodec.WalConfigSnapshot;
 import com.alibaba.fastjson2.JSON;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
-import java.net.URI;
+import java.net.InetSocketAddress;
+import java.net.ServerSocket;
 import java.net.Socket;
+import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -17,6 +21,8 @@ import java.nio.file.attribute.AclFileAttributeView;
 import java.nio.file.attribute.PosixFileAttributeView;
 import java.nio.file.attribute.PosixFilePermissions;
 import java.net.http.*;
+import java.util.List;
+import java.util.Map;
 import java.util.concurrent.*;
 import java.util.concurrent.atomic.AtomicBoolean;
 
@@ -144,6 +150,7 @@ class ControlHttpServerTest {
             assertEquals("test-model", info.getString("model"));
             assertFalse(info.containsKey("token"));
             var record = JSON.parseObject(Files.readString(secondFile));
+            assertEquals("127.0.0.1", record.getString("host"));
             assertEquals(second.port(), record.getIntValue("port"));
             assertEquals(b.instanceId(), record.getString("instanceId"));
             assertTrue(record.containsKey("token"));
@@ -164,6 +171,92 @@ class ControlHttpServerTest {
         assertFalse(Files.exists(firstFile));
     }
 
+    @Test void customHostAndFixedPortWithEnvironmentOverrideAndConflictFallback(@TempDir Path directory) throws Exception {
+        String host = "127.0.0.2";
+        int fixedPort;
+        try (ServerSocket reservation = new ServerSocket()) {
+            reservation.bind(new InetSocketAddress(host, 0));
+            fixedPort = reservation.getLocalPort();
+        }
+        var first = new ExternalControl(new ExternalControlTest.Pet(), ExternalControlTest.identity());
+        var second = new ExternalControl(new ExternalControlTest.Pet(), ExternalControlTest.identity());
+        var directoryOverride = Map.of("ARKPETS_CONTROL_DIR", directory.toString(), "ARKPETS_CONTROL_TOKEN", "test-token",
+                "ARKPETS_CONTROL_HOST", " " + host + " ", "ARKPETS_CONTROL_PORT", Integer.toString(fixedPort));
+        var invalidOverrides = Map.of("ARKPETS_CONTROL_DIR", directory.toString(), "ARKPETS_CONTROL_TOKEN", "test-token",
+                "ARKPETS_CONTROL_HOST", "localhost", "ARKPETS_CONTROL_PORT", "65536");
+        try (var firstQueue = new RenderCommandQueue(); var secondQueue = new RenderCommandQueue();
+             var one = ControlDiscovery.start(firstQueue, first, "127.0.0.1", 0, directoryOverride);
+             var two = ControlDiscovery.start(secondQueue, second, host, fixedPort, invalidOverrides)) {
+            assertNotNull(one);
+            assertNotNull(two);
+            assertEquals(fixedPort, one.port());
+            assertTrue(two.port() > 0);
+            assertNotEquals(fixedPort, two.port());
+            var client = HttpClient.newHttpClient();
+            var records = List.of(first.identity(), second.identity());
+            var ports = List.of(one.port(), two.port());
+            for (int i = 0; i < records.size(); i++) {
+                String id = records.get(i).instanceId();
+                String base = "http://" + host + ":" + ports.get(i);
+                var record = JSON.parseObject(Files.readString(directory.resolve(id + ".json")));
+                assertEquals(host, record.getString("host"));
+                assertEquals(ports.get(i).intValue(), record.getIntValue("port"));
+                assertEquals(401, send(client, base, "/info", null, false).statusCode());
+                assertEquals(id, JSON.parseObject(send(client, base, "/info", null, true).body()).getString("instanceId"));
+            }
+        }
+    }
+
+    @Test void wildcardPublishesConnectableLoopbackEndpoint(@TempDir Path directory) throws Exception {
+        var identity = ExternalControlTest.identity();
+        var control = new ExternalControl(new ExternalControlTest.Pet(), identity);
+        try (var queue = new RenderCommandQueue();
+             var server = new ControlHttpServer("0.0.0.0", 0, "test-token", queue, control)) {
+            server.publish(directory, "test-token");
+            var record = JSON.parseObject(Files.readString(directory.resolve(identity.instanceId() + ".json")));
+            assertEquals("127.0.0.1", record.getString("host"));
+            var client = HttpClient.newHttpClient();
+            for (String host : List.of(record.getString("host"), "127.0.0.2")) {
+                assertEquals(200, send(client, "http://" + host + ":" + server.port(), "/info", null, true).statusCode());
+            }
+            for (String host : List.of("localhost", "::1", "127.1", "127.0.0.256", "127.0.0.01")) {
+                assertThrows(IllegalArgumentException.class, () -> new ControlHttpServer(host, 0, "test-token", queue, control));
+            }
+            for (int port : List.of(-1, 65536)) {
+                assertThrows(IllegalArgumentException.class, () -> new ControlHttpServer("127.0.0.1", port, "test-token", queue, control));
+            }
+        }
+    }
+
+    @Test void settingsRoundTripWithSafeDefaultsAndKeepHostOutOfTelemetry(@TempDir Path directory) throws Exception {
+        Path file = directory.resolve("config.json");
+        Files.writeString(file, "{\"control_enabled\":true}");
+        ArkConfig legacy = ArkConfig.getConfig(file.toFile());
+        assertTrue(legacy.control_enabled);
+        assertEquals("127.0.0.1", legacy.control_host);
+        assertEquals(0, legacy.control_port);
+        assertEquals(60, legacy.display_fps);
+
+        Files.writeString(file, "{\"control_enabled\":true,\"control_host\":\" 192.168.1.25 \",\"control_port\":65535}");
+        ArkConfig configured = ArkConfig.getConfig(file.toFile());
+        assertEquals("192.168.1.25", configured.control_host);
+        assertEquals(65535, configured.control_port);
+        Files.writeString(file, JSON.toJSONString(configured));
+        assertEquals(configured.control_host, ArkConfig.getConfig(file.toFile()).control_host);
+        assertEquals(configured.control_port, ArkConfig.getConfig(file.toFile()).control_port);
+        var snapshot = WalConfigSnapshot.collect(configured);
+        assertFalse(snapshot.containsKey("control_host"));
+        assertEquals(65535, snapshot.get("control_port"));
+
+        for (String port : List.of("-1", "65536", "4294967296", "12.5", "\"bad\"", "{}", "null")) {
+            Files.writeString(file, "{\"control_enabled\":true,\"control_host\":{},\"control_port\":" + port + "}");
+            ArkConfig invalid = ArkConfig.getConfig(file.toFile());
+            assertTrue(invalid.control_enabled);
+            assertEquals("127.0.0.1", invalid.control_host);
+            assertEquals(0, invalid.control_port);
+        }
+    }
+
     @Test void publishingPreservesAnExistingDiscoveryDirectory(@TempDir Path directory) throws Exception {
         Path sibling = Files.writeString(directory.resolve("existing.txt"), "existing content");
         var acl = Files.getFileAttributeView(directory, AclFileAttributeView.class);
@@ -171,7 +264,7 @@ class ControlHttpServerTest {
         if (posix != null) Files.setPosixFilePermissions(directory, PosixFilePermissions.fromString("rwxr-x---"));
         var originalAcl = acl == null ? null : acl.getAcl();
         var originalPermissions = posix == null ? null : posix.readAttributes().permissions();
-        try (var discovery = new ControlDiscovery(directory, ExternalControlTest.identity(), 8766, "test-token")) {
+        try (var discovery = new ControlDiscovery(directory, ExternalControlTest.identity(), "127.0.0.1", 8766, "test-token")) {
             assertEquals("existing content", Files.readString(sibling));
             if (acl != null) assertEquals(originalAcl, acl.getAcl());
             if (posix != null) assertEquals(originalPermissions, posix.readAttributes().permissions());

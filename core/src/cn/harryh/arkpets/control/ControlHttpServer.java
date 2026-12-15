@@ -21,7 +21,7 @@ import java.security.MessageDigest;
 import java.util.Map;
 import java.util.concurrent.*;
 
-/** Serves the opt-in, authenticated loopback control protocol. */
+/** Serves the opt-in, authenticated IPv4 control protocol. */
 public final class ControlHttpServer implements AutoCloseable {
     private final HttpServer server;
     private final ExecutorService workers;
@@ -37,6 +37,12 @@ public final class ControlHttpServer implements AutoCloseable {
     private ControlDiscovery discovery;
 
     public ControlHttpServer(int port, String token, RenderCommandQueue queue, ExternalControl control) throws IOException {
+        this(ControlAddress.LOOPBACK, port, token, queue, control);
+    }
+
+    public ControlHttpServer(String host, int port, String token, RenderCommandQueue queue, ExternalControl control) throws IOException {
+        if (!ControlAddress.isValidHost(host)) throw new IllegalArgumentException("Invalid IPv4 host");
+        if (!ControlAddress.isValidPort(port)) throw new IllegalArgumentException("Invalid port");
         if (token == null || !token.matches("[!-~]{1,512}")) throw new IllegalArgumentException("Invalid token format");
         this.queue = queue;
         this.control = control;
@@ -44,7 +50,7 @@ public final class ControlHttpServer implements AutoCloseable {
         System.getProperties().putIfAbsent("sun.net.httpserver.maxReqTime", "8");
         System.getProperties().putIfAbsent("sun.net.httpserver.maxRspTime", "8");
         System.getProperties().putIfAbsent("sun.net.httpserver.maxReqHeaderSize", "8192");
-        server = HttpServer.create(new InetSocketAddress("127.0.0.1", port), 16);
+        server = HttpServer.create(new InetSocketAddress(host, port), 16);
         workers = createWorkers();
         ScheduledThreadPoolExecutor timer = new ScheduledThreadPoolExecutor(1, runnable -> {
             Thread thread = new Thread(runnable, "arkpets-control-deadlines");
@@ -67,7 +73,9 @@ public final class ControlHttpServer implements AutoCloseable {
     }
 
     void publish(Path directory, String token) throws IOException {
-        discovery = new ControlDiscovery(directory, control.identity(), port(), token);
+        var address = server.getAddress().getAddress();
+        String host = address.isAnyLocalAddress() ? ControlAddress.LOOPBACK : address.getHostAddress();
+        discovery = new ControlDiscovery(directory, control.identity(), host, port(), token);
     }
 
     public int port() { return server.getAddress().getPort(); }

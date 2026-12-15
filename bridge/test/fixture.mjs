@@ -5,7 +5,7 @@ import { join } from 'node:path';
 
 // Models the Java HTTP v2 contract. Java rendering is covered separately.
 export async function fixture({ now = Date.now, before = async () => {}, dropActionResponse = () => false,
-  onAction = () => {}, label = '测试桌宠' } = {}) {
+  onAction = () => {}, label = '测试桌宠', host } = {}) {
   const identity = { protocolVersion: 2, instanceId: randomUUID(), pid: process.pid,
     processStartMs: Math.floor(Date.now() - process.uptime() * 1000), label, model: 'fixture',
     title: 'ArkPets fixture', appVersion: '3.13.1' };
@@ -123,10 +123,14 @@ export async function fixture({ now = Date.now, before = async () => {}, dropAct
     control = undefined;
     return reply(200, { released: true });
   });
-  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  const address = host ?? '127.0.0.1';
+  await new Promise((resolve, reject) => {
+    server.once('error', reject);
+    server.listen(0, address, resolve);
+  });
   const port = server.address().port;
   return {
-    record: { ...identity, port, token }, id: identity.instanceId, token, url: `http://127.0.0.1:${port}`, calls, applied,
+    record: { ...identity, host, port, token }, id: identity.instanceId, token, url: `http://${address}:${port}`, calls, applied,
     setManual(value) { manual = value; },
     async publish(directory) {
       const file = join(directory, `${identity.instanceId}.json`);

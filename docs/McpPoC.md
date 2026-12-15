@@ -1,19 +1,21 @@
 # ArkPets MCP 与外部控制
 
-ArkPets 控制协议 v2 支持多只桌宠自动发现。Java 桌宠进程提供本地控制 API，`bridge/` 提供 stdio MCP 服务。两者都可以独立使用。
+ArkPets 控制协议 v2 支持多只本机桌宠自动发现。Java 桌宠进程提供 HTTP 控制 API，`bridge/` 提供 stdio MCP 服务。两者都可以独立使用。
 
 ## 启用与连接
 
-- 在启动器设置勾选「启用外部控制（MCP，下次启动桌宠时生效）」并重新启动目标桌宠，对应配置为 `control_enabled: true`。默认关闭。
+- 在启动器设置勾选「启用MCP外部控制」，填写 IP 地址和端口后重新启动目标桌宠。对应配置为 `control_enabled: true`，默认关闭。
 - 也可以运行 `ArkPets --direct-start --control`，或用 `ArkPets --control` 启动启动器，让本次启动器创建的桌宠启用控制。
-- 每只桌宠默认绑定 `127.0.0.1:0`，由系统分配端口，并生成独立的 32 字节随机 token，以十六进制表示。设置 `ARKPETS_CONTROL_PORT` 或 `ARKPETS_CONTROL_TOKEN` 也会启用控制。两项可以独立指定，固定端口适合单宠调试。调试 token 应为可打印 ASCII 字符，且不含空格。
+- `control_host` 默认为 `127.0.0.1`，也可填写 `0.0.0.0`（监听所有 IPv4 网卡）或本机网卡的 IPv4 地址。`control_port` 接受 `0`–`65535`，默认 `0` 由系统自动分配端口。固定端口被占用时，服务会在同一 IP 上改用系统分配的端口，并记录警告。配置文件中的无效地址或端口会分别回退到默认值。
+- `ARKPETS_CONTROL_HOST`、`ARKPETS_CONTROL_PORT`、`ARKPETS_CONTROL_TOKEN` 可独立设置。设置任意一项都会启用外部控制。有效的地址和端口环境变量优先于配置文件。未设置 token 时，每只桌宠生成独立的 32 字节随机 token，以十六进制表示。自定义 token 应使用不含空格的可打印 ASCII 字符。
+- 监听非回环地址时，局域网设备可能访问服务。所有请求仍需 Bearer Token，HTTP 会明文传输凭据。请仅在可信网络监听非回环地址，并妥善保管 token 和发现文件。
 - MCP 客户端以 stdio 启动 `node <绝对路径>/bridge/dist/index.js`。构建、工具和客户端示例见 [MCP Server 使用说明](../bridge/README.md)。
 
 ## 自动发现
 
 默认发现目录为 `%LOCALAPPDATA%\ArkPets\control`，其他平台回退到 `~/.arkpets/control`。Java 进程和 Node 进程都可通过 `ARKPETS_CONTROL_DIR` 指定同一目录。该目录存放凭据，请使用当前用户私有目录。
 
-Java 服务启动后以同目录临时文件和原子移动发布 `<instanceId>.json`，文件系统不支持原子移动时使用替换移动。每次启动生成新的 UUID。正常关闭清理记录，JVM 关闭钩子兜底清理。记录包含 `/info` 的全部字段，以及 `port` 和 `token`。发现记录中的 token 仅用于 Bearer 认证。
+Java 服务启动后以同目录临时文件和原子移动发布 `<instanceId>.json`，文件系统不支持原子移动时使用替换移动。每次启动生成新的 UUID。正常关闭清理记录，JVM 关闭钩子兜底清理。记录包含 `/info` 的全部字段，以及连接地址 `host`、实际端口 `port` 和 Bearer 凭据 `token`。监听 `0.0.0.0` 时，记录的连接地址为 `127.0.0.1`。旧记录缺少 `host` 时，桥接端按 `127.0.0.1` 连接。
 
 Node 验证文件合法、`protocolVersion` 为整数 `2`、PID 存活，然后认证调用 `/info`，比对 `instanceId`、`pid`，并在双方均提供时核对 `processStartMs`。对遇到 `ESRCH`、已确认内容损坏或身份不符的旧记录，扫描器会复核文件属性并清理。最近 5 秒更新的记录、其他协议版本和无法确认身份的记录可以保留在目录中。探测暂时失败时，本次列表会略过对应桌宠，已有 MCP 会话仍保留租约以便恢复和退出清理。已经确认离线或身份失效时，MCP 会清理该会话。
 
@@ -21,7 +23,7 @@ Node 验证文件合法、`protocolVersion` 为整数 `2`、PID 存活，然后�
 
 ## Java HTTP v2
 
-所有端点要求 `Authorization: Bearer <token>`。绑定地址固定为 IPv4 `127.0.0.1`。POST 请求体为 UTF-8 JSON 对象，上限 8192 字节。成功响应为 JSON 对象。错误响应为 `{"error":{"code":"…","message":"…"}}`。`/info` 直接提供不可变身份，其余端点在渲染线程读取或修改桌宠状态。
+所有端点要求 `Authorization: Bearer <token>`。POST 请求体为 UTF-8 JSON 对象，上限 8192 字节。成功响应为 JSON 对象。错误响应为 `{"error":{"code":"…","message":"…"}}`。`/info` 直接提供不可变身份，其余端点在渲染线程读取或修改桌宠状态。
 
 | 方法和路径 | 请求与响应 |
 | --- | --- |
@@ -94,4 +96,4 @@ cd ..
 
 ## 协议范围
 
-本协议范围为本机桌宠的动作、阶段、朝向和有限租约。远程控制、CORS、桌面坐标与移动速度、持久化租约及 AIRI 音频宿主接线均在本协议范围之外。
+本协议覆盖桌宠动作、阶段、朝向和有限租约。自动发现仅适用于本机进程，局域网连接可使用静态单宠模式。CORS、桌面坐标与移动速度、持久化租约及 AIRI 音频宿主接线均在本协议范围之外。
