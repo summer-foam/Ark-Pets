@@ -128,6 +128,7 @@
 - 如果您的电脑上存在 `JDK17` 的 [Java](https://www.java.com) 运行环境，您还可以下载 `jar` 版的程序文件直接运行（但无法使用开机自启动功能）。
 - 如果您想用命令行启动桌宠，[点击查看](docs/CmdLine.md)说明。
 - 如果您想添加自定义的模型，[点击查看](docs/CustomModel.md)说明。
+- 开发实验可通过 MCP 自动发现并控制一只或多只桌宠。参见 [ArkPets MCP 与外部控制](docs/McpPoC.md) 和 [独立 AIRI 适配](integrations/airi/README.md)。
 - 如果您想使用直播流软件捕捉桌宠窗口，可以在启动器 “选项” 页面禁用 “桌宠作为后台程序启动”。
 
 目前本程序不支持在其他操作系统运行。好消息是，对于 MacOS 和 Linux 的支持已处于开发阶段，敬请期待。
