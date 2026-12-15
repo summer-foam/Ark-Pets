@@ -150,6 +150,11 @@ public class ArkChar {
         return composer.offer(animData);
     }
 
+    /** Clears the current animation for explicit control release or physical interruption. */
+    public void resetAnimation() {
+        composer.reset();
+    }
+
     /** Requests to set the outline's alpha value of the character.
      * @param newAlpha The new alpha value ranging in [0,1].
      */
@@ -176,6 +181,11 @@ public class ArkChar {
      */
     public AnimData getPlaying() {
         return composer.getPlaying();
+    }
+
+    /** Gets the window offset of the actual playing animation. */
+    public int getWindowOffsetY(float scale) {
+        return composer.getWindowOffsetY(scale);
     }
 
     /** Gets the specified pixel's color value.

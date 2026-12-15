@@ -5,8 +5,13 @@ package cn.harryh.arkpets;
 
 import cn.harryh.arkpets.animations.AnimClip;
 import cn.harryh.arkpets.animations.AnimData;
+import cn.harryh.arkpets.animations.AnimClip.AnimStage;
 import cn.harryh.arkpets.animations.GeneralBehavior;
 import cn.harryh.arkpets.concurrent.SocketClient;
+import cn.harryh.arkpets.control.ControlHttpServer;
+import cn.harryh.arkpets.control.ControlDiscovery;
+import cn.harryh.arkpets.control.ExternalControl;
+import cn.harryh.arkpets.control.RenderCommandQueue;
 import cn.harryh.arkpets.platform.HWndCtrl;
 import cn.harryh.arkpets.platform.WindowSystem;
 import cn.harryh.arkpets.render.PixmapWrapper;
@@ -23,6 +28,7 @@ import com.badlogic.gdx.files.FileHandle;
 import com.badlogic.gdx.graphics.GL20;
 
 import java.io.IOException;
+import java.util.Collection;
 import java.util.HashMap;
 import java.util.List;
 import java.util.regex.Pattern;
@@ -39,6 +45,9 @@ public class ArkPets extends InputApplicationAdaptor {
     public ArkConfig config;
     public MemberTrayImpl tray;
     public GeneralBehavior behavior;
+    private ExternalControl externalControl;
+    private ControlHttpServer controlServer;
+    private final RenderCommandQueue controlCommands = new RenderCommandQueue();
     public TransitionVector2 windowPosition; // Window Position Easing
 
     private HWndCtrl hWndMine;
@@ -49,12 +58,18 @@ public class ArkPets extends InputApplicationAdaptor {
     private final CorePerformanceSampler performanceSampler;
 
     private final String APP_TITLE;
+    private final boolean controlRequested;
     private int offsetY = 0;
     private boolean isAlwaysTransparent = false;
     private final Cached<Boolean> isFocused;
 
     public ArkPets(String title, ArkConfig appConfig, CorePerformanceSampler performanceSampler) {
+        this(title, appConfig, performanceSampler, false);
+    }
+
+    public ArkPets(String title, ArkConfig appConfig, CorePerformanceSampler performanceSampler, boolean controlRequested) {
         APP_TITLE = title;
+        this.controlRequested = controlRequested;
         this.performanceSampler = performanceSampler;
 
         hWndTopmostGetter = new Cached<>();
@@ -120,6 +135,25 @@ public class ArkPets extends InputApplicationAdaptor {
 
         // 6.Tray icon setup
         tray = new MemberTrayImpl(this, new SocketClient());
+        externalControl = new ExternalControl(new ExternalControl.Target() {
+            public int stage() { return behavior.getCurrentStage().id(); }
+            public Collection<ExternalControl.Stage> stages() {
+                return behavior.getStages().stream().map(s -> new ExternalControl.Stage(s.id(), "C" + s.id())).toList();
+            }
+            public void changeStage(int id) { ArkPets.this.changeStage(new AnimStage(id)); }
+            public String facing() { return cha.position.end().z < 0 ? "left" : "right"; }
+            public void changeFacing(int sign) { changeMobilitySign(sign); }
+            public Collection<AnimClip> actions() { return cha.animList.findAnimations(behavior.getCurrentStage()); }
+            public AnimData idle() { return behavior.defaultAnim(); }
+            public AnimData playing() { return cha.getPlaying(); }
+            public boolean offer(AnimData action) {
+                return cha.setAnimation(action);
+            }
+            public void reset() { cha.resetAnimation(); }
+            public boolean manual() { return tray.keepAnim != null; }
+        }, ControlDiscovery.Identity.create(config.character_label, config.character_asset, APP_TITLE, Const.appVersion.toString()));
+        if (ControlDiscovery.enabled(controlRequested || config.control_enabled))
+            controlServer = ControlDiscovery.start(controlCommands, externalControl);
 
         // Setup complete
         writeSystemInfo();
@@ -133,12 +167,15 @@ public class ArkPets extends InputApplicationAdaptor {
             performanceSampler.beginFrame();
 
         // 1.Render the next frame.
+        controlCommands.drain();
         cha.render();
         Gdx.graphics.setForegroundFPS((int) getReducedFPS());
 
         // 2.Select a new animation.
         AnimData newAnim;
-        if (tray.keepAnim == null) {
+        if (externalControl.active()) {
+            newAnim = null;
+        } else if (tray.keepAnim == null) {
             if (behavior.isAutoAnimExpired()) {
                 newAnim = behavior.autoAnim(); // AI anim.
             } else {
@@ -148,11 +185,12 @@ public class ArkPets extends InputApplicationAdaptor {
             newAnim = tray.keepAnim;
         }
 
-        if (!isMouseDragging()) { // If no dragging:
+        boolean dragging = isMouseDragging();
+        if (!dragging) { // If no dragging:
             plane.updatePosition(Gdx.graphics.getDeltaTime());
-            if (cha.getPlaying().mobility() != 0) {
+            if (cha.getPlaying() != null && cha.getPlaying().mobility() != 0) {
                 int mobility = cha.getPlaying().mobility();
-                if (tray.keepAnim == null && willReachBorder(mobility)) {
+                if (tray.keepAnim == null && !externalControl.active() && willReachBorder(mobility)) {
                     // Turn around if auto-walk cause the collision from screen border.
                     newAnim = cha.getPlaying();
                     mobility = -mobility;
@@ -164,17 +202,21 @@ public class ArkPets extends InputApplicationAdaptor {
         } else { // If dragging:
             newAnim = behavior.dragging();
         }
-        if (plane.getDropping()) { // If dropping, do not change anim.
+        boolean dropping = plane.getDropping();
+        boolean dropped = !dropping && plane.getDropped();
+        if (dropping) { // If dropping, do not change anim.
             newAnim = behavior.defaultAnim();
-        } else if (plane.getDropped()) { // If dropped, play the dropped anim.
+        } else if (dropped) { // If dropped, play the dropped anim.
             newAnim = behavior.dropped();
         } else if (tray.keepAnim != null) { // If action-mode is enabled.
             if (isLeftPressed()) newAnim = behavior.walkAnim(-1);      // Left pressed
             else if (isRightPressed()) newAnim = behavior.walkAnim(1); // Right pressed
         }
+        externalControl.tick(dragging || dropping || dropped, dragging && newAnim == null);
         changeAnimation(newAnim); // Apply the new anim.
 
         // 3.Window properties.
+        offsetY = cha.getWindowOffsetY(config.display_scale);
         windowPosition.reset(plane.getX(), -(cha.camera.getHeight() + plane.getY()) + offsetY);
         windowPosition.addProgress(Gdx.graphics.getDeltaTime());
         updateWindow();
@@ -210,6 +252,8 @@ public class ArkPets extends InputApplicationAdaptor {
 
     @Override
     public void dispose() {
+        if (controlServer != null) controlServer.close();
+        controlCommands.close();
         Logger.info("App", "Dispose");
     }
 
@@ -219,13 +263,17 @@ public class ArkPets extends InputApplicationAdaptor {
     }
 
     public void changeStage() {
-        if (canChangeStage()) {
-            behavior.nextStage();
-            cha.adjustCanvas(behavior.getCurrentStage());
-            plane.setObjSize(cha.camera.getWidth(), cha.camera.getHeight());
-            Logger.info("Animation", "Changed to " + behavior.getCurrentStage());
-            changeAnimation(behavior.defaultAnim());
-        }
+        if (canChangeStage()) changeStage(behavior.nextAnimationStage());
+    }
+
+    private void changeStage(AnimStage stage) {
+        releaseExternalControl();
+        cha.resetAnimation();
+        behavior.setStage(stage);
+        cha.adjustCanvas(behavior.getCurrentStage());
+        plane.setObjSize(cha.camera.getWidth(), cha.camera.getHeight());
+        Logger.info("Animation", "Changed to " + behavior.getCurrentStage());
+        changeAnimation(behavior.defaultAnim());
     }
 
     public void setTransparentMode(boolean enable) {
@@ -233,9 +281,13 @@ public class ArkPets extends InputApplicationAdaptor {
         cha.setAlpha(enable ? config.opacity_dim : config.opacity_normal);
     }
 
+    /** Releases external ownership when a local user selects a mode. */
+    public void releaseExternalControl() {
+        if (externalControl != null) externalControl.release();
+    }
+
     private void changeAnimation(AnimData animData) {
-        if (cha.setAnimation(animData))
-            offsetY = (int) (animData.animClip().type.offsetY * config.display_scale);
+        cha.setAnimation(animData);
     }
 
     private void changeMobilitySign(int sign) {
@@ -266,7 +318,7 @@ public class ArkPets extends InputApplicationAdaptor {
         } else {
             if (getMouseButton() == Input.Buttons.LEFT) {
                 // Left Click: Play the specified animation
-                changeAnimation(behavior.clickStart());
+                if (!externalControl.active()) changeAnimation(behavior.clickStart());
                 tray.hideDialog();
             } else if (getMouseButton() == Input.Buttons.RIGHT) {
                 // Right Click: Toggle the menu
@@ -306,7 +358,7 @@ public class ArkPets extends InputApplicationAdaptor {
                 });
         } else if (getMouseButton() == Input.Buttons.LEFT) {
             // Left Click: Play the specified animation
-            changeAnimation(behavior.clickEnd());
+            if (!externalControl.active()) changeAnimation(behavior.clickEnd());
             tray.hideDialog();
         }
     }

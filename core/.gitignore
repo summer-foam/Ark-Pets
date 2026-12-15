@@ -1,0 +1,3 @@
+# Keeps regression tests visible despite the root test*/ scratch-directory rule.
+!src/test/
+!src/test/**

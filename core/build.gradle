@@ -1,4 +1,25 @@
 [compileJava, compileTestJava]*.options*.encoding = 'UTF-8'
 sourceSets.main.java.srcDirs += [ "src/" ]
+sourceSets.main.java.exclude 'test/**'
+sourceSets.test.resources {
+    srcDir '../assets'
+    include 'ArkPetsConfigDefault.json'
+}
+
+dependencies {
+    testImplementation 'org.junit.jupiter:junit-jupiter:5.11.4'
+    testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
+}
+
+test { useJUnitPlatform() }
 
 eclipse.project.name = appName + "-core"
+
+tasks.register('controlMcpSmoke', JavaExec) {
+    dependsOn testClasses
+    group = 'verification'
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'cn.harryh.arkpets.control.ControlMcpSmoke'
+    workingDir = rootProject.projectDir
+    systemProperty 'arkpets.control.smokeParent', layout.buildDirectory.dir('tmp/controlMcpSmoke').get().asFile.absolutePath
+}

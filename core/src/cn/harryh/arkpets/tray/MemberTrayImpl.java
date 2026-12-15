@@ -106,9 +106,11 @@ public class MemberTrayImpl extends MemberTray {
     @Override
     public void onChangeStage() {
         Logger.info("MemberTray", "Request to change stage");
-        arkPets.changeStage();
-        if (keepAnim != null) {
+        Gdx.app.postRunnable(() -> {
+            arkPets.changeStage();
             keepAnim = null;
+        });
+        if (keepAnim != null) {
             popMenu.remove(optKeepAnimDis);
             popMenu.add(optKeepAnimEn, 1);
         }
@@ -132,16 +134,22 @@ public class MemberTrayImpl extends MemberTray {
 
     @Override
     public void onKeepAnimDis() {
+        Gdx.app.postRunnable(() -> {
+            arkPets.releaseExternalControl();
+            keepAnim = null;
+        });
         Logger.info("MemberTray", "Action-Mode disabled");
-        keepAnim = null;
         popMenu.remove(optKeepAnimDis);
         popMenu.add(optKeepAnimEn, 1);
     }
 
     @Override
     public void onKeepAnimEn() {
+        Gdx.app.postRunnable(() -> {
+            arkPets.releaseExternalControl();
+            keepAnim = arkPets.behavior.defaultAnim();
+        });
         Logger.info("MemberTray", "Action-Mode enabled");
-        keepAnim = arkPets.behavior.defaultAnim();
         popMenu.remove(optKeepAnimEn);
         popMenu.add(optKeepAnimDis, 1);
     }

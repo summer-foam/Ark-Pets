@@ -131,6 +131,9 @@
                     <JFXCheckBox fx:id="configTelemetry" mnemonicParsing="false" text="上传匿名使用数据"/>
                     <JFXButton fx:id="configTelemetryHelp"/>
                 </HBox>
+                <HBox>
+                    <JFXCheckBox fx:id="configControl" mnemonicParsing="false" text="启用外部控制（MCP，下次启动桌宠时生效）"/>
+                </HBox>
                 <HBox spacing="20.0">
                     <Label text="日志级别"/>
                     <JFXComboBox fx:id="configLoggingLevel" prefWidth="120.0"/>

@@ -113,6 +113,8 @@ public final class SettingsModule implements Controller<ArkHomeFX> {
     @FXML
     private CheckBox configTelemetry;
     @FXML
+    private CheckBox configControl;
+    @FXML
     private Button configTelemetryHelp;
 
     @FXML
@@ -436,6 +438,12 @@ public final class SettingsModule implements Controller<ArkHomeFX> {
         configEcoMode.setSelected(app.config.eco_mode);
         configEcoMode.setOnAction(e -> {
             app.config.eco_mode = configEcoMode.isSelected();
+            app.config.save();
+        });
+
+        configControl.setSelected(app.config.control_enabled);
+        configControl.setOnAction(e -> {
+            app.config.control_enabled = configControl.isSelected();
             app.config.save();
         });
 

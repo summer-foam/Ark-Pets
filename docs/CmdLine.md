@@ -10,11 +10,12 @@ ArkPets 的命令行启动方法。
 `ArkPets.exe`：
 ```
 ArkPets [--direct-start [--config <path>] [--load-lib <path>]]
-        [--quiet|--warn|--info|--debug]
+        [--control] [--quiet|--warn|--info|--debug]
 ```
 
 | 选项                    | 描述                                                                                    |
 |:----------------------|:--------------------------------------------------------------------------------------|
+| `--control`           | 为本次启动的桌宠启用本地外部控制，参见 [MCP 控制](McpPoC.md)。(v3.13.1+) |
 | `--direct-start`      | 直接启动桌宠而不打开启动器。(v1.5.1+)                                                               |
 | `--quiet`             | 以`ERROR`日志等级运行，只记录错误信息。(v2.0.0+)                                                      |
 | `--warn`              | 以`WARN`日志等级运行，记录日志和警告信息。(v2.0.0+)                                                     |

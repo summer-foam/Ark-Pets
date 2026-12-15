@@ -78,6 +78,8 @@ public class ArkConfig implements Serializable {
     public boolean      eco_mode;
     /** @since ArkPets 3.13 */ @JSONField(defaultValue = "true")
     public boolean      enable_telemetry;
+    /** @since ArkPets 3.13.1 */ @JSONField(defaultValue = "false")
+    public boolean      control_enabled;
     /** @since ArkPets 3.2 */ @JSONField(defaultValue = "0.2")
     public float        initial_position_x;
     /** @since ArkPets 3.2 */ @JSONField(defaultValue = "0.2")

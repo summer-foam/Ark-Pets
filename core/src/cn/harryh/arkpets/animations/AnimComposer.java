@@ -17,7 +17,7 @@ public class AnimComposer {
         state.addListener(new AnimationState.AnimationStateAdapter() {
             @Override
             public void complete(AnimationState.TrackEntry entry) {
-                if (composer.playing != null && entry.getAnimation() != null) {
+                if (composer.playing != null && entry == state.getCurrent(coreTrackId) && entry.getAnimation() != null) {
                     if (entry.getAnimation().getName().equals(composer.playing.animClip().fullName)) {
                         AnimData completed = composer.playing;
                         if (!completed.isLoop()) {
@@ -46,6 +46,11 @@ public class AnimComposer {
 
     public AnimData getPlaying() {
         return playing;
+    }
+
+    /** Gets the window offset from the actual animation, including automatic successors. */
+    public int getWindowOffsetY(float scale) {
+        return playing == null ? 0 : (int) (playing.animClip().type.offsetY * scale);
     }
 
     public void reset() {

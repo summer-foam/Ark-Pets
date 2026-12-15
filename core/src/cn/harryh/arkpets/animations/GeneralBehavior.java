@@ -15,7 +15,6 @@ public class GeneralBehavior extends Behavior {
     protected ArkConfig config;
     protected AnimStage stageCur;
     protected AnimClipGroup stageAnimList;
-    protected Iterator<AnimStage> stageItr;
     protected final ArrayList<AnimStage> stageList;
     protected final HashMap<AnimStage, AnimClipGroup> stageAnimMap;
     protected final HashMap<AnimStage, StochasticMatrix> stageAnimWeightMap;
@@ -33,9 +32,7 @@ public class GeneralBehavior extends Behavior {
         stageList.sort(Comparator.comparing(AnimStage::id));
         if (stageList.isEmpty())
             throw new NoSuchElementException("Animation stage map was empty because no animation's name was matched.");
-        stageItr = stageList.iterator();
-
-        nextStage();
+        setStage(stageList.get(0));
     }
 
     private StochasticMatrix getMatrix(AnimClipGroup animClips) {
@@ -79,9 +76,15 @@ public class GeneralBehavior extends Behavior {
     }
 
     public void nextStage() {
-        if (!stageItr.hasNext())
-            stageItr = stageList.iterator();
-        stageCur = stageItr.next();
+        setStage(nextAnimationStage());
+    }
+
+    public AnimStage nextAnimationStage() {
+        return stageList.get((stageList.indexOf(stageCur) + 1) % stageList.size());
+    }
+
+    public void setStage(AnimStage stage) {
+        stageCur = stage;
         stageAnimList = stageAnimMap.get(stageCur);
         currentMatrix = stageAnimWeightMap.get(stageCur);
         currentState = StochasticState.IDLE;

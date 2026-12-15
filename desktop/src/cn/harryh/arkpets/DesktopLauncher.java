@@ -22,6 +22,7 @@ public class DesktopLauncher {
     public static void main(String[] args) {
         // Disable assistive technologies
         System.setProperty("javax.accessibility.assistive_technologies", "");
+        // RootModule forwards launcher arguments, including --control, to each pet process.
         ArgPending.argCache = args;
         // Logger
         Logger.initialize(LogConfig.logDesktopPath, LogConfig.logDesktopMaxKeep);
